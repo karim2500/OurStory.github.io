@@ -68,6 +68,18 @@ for (const f of ['login.html', 'write.html', 'github.js']) fs.copyFileSync(path.
 for (const f of ['app.js', 'style.css']) fs.copyFileSync(path.join(ROOT, 'public', f), path.join(OUT, f));
 fs.writeFileSync(path.join(OUT, '.nojekyll'), '');
 
+// Tag script/style links with a content hash, so browsers never mix old cached files with new pages.
+for (const page of ['index.html', 'login.html', 'write.html']) {
+  const file = path.join(OUT, page);
+  const html = fs.readFileSync(file, 'utf8').replace(/(src|href)="(app.js|github.js|style.css)"/g, (_, attr, name) => {
+    const text = fs.readFileSync(path.join(OUT, name), 'utf8').replace(/
+/g, '
+');
+    return `${attr}="${name}?v=${require('crypto').createHash('sha1').update(text).digest('hex').slice(0, 8)}"`;
+  });
+  fs.writeFileSync(file, html);
+}
+
 console.log(`Built ${posts.length} post(s), ${keep.size} file(s), ${(total / 1e6).toFixed(1)} MB into docs/`);
 if (skipped.length) console.log('NOT included:\n  ' + skipped.join('\n  '));
 if (total > MAX_SITE) { console.error('Too big for GitHub Pages (about 1 GB). Nothing was pushed.'); process.exit(1); }
