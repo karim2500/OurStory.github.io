@@ -71,10 +71,8 @@ fs.writeFileSync(path.join(OUT, '.nojekyll'), '');
 // Tag script/style links with a content hash, so browsers never mix old cached files with new pages.
 for (const page of ['index.html', 'login.html', 'write.html']) {
   const file = path.join(OUT, page);
-  const html = fs.readFileSync(file, 'utf8').replace(/(src|href)="(app.js|github.js|style.css)"/g, (_, attr, name) => {
-    const text = fs.readFileSync(path.join(OUT, name), 'utf8').replace(/
-/g, '
-');
+  const html = fs.readFileSync(file, 'utf8').replace(/(src|href)="(app\.js|github\.js|style\.css)"/g, (_, attr, name) => {
+    const text = fs.readFileSync(path.join(OUT, name), 'utf8').replace(/\r\n/g, '\n');
     return `${attr}="${name}?v=${require('crypto').createHash('sha1').update(text).digest('hex').slice(0, 8)}"`;
   });
   fs.writeFileSync(file, html);
