@@ -12,7 +12,14 @@ const MEDIA = path.join(OUT, 'media');
 const MAX_FILE = 100 * 1024 * 1024; // GitHub rejects larger files
 const MAX_SITE = 1e9;               // GitHub Pages site size limit (about 1 GB)
 
+const git = (...args) => execFileSync('git', args, { cwd: ROOT, stdio: 'inherit' });
+// Get posts written on the website before rebuilding, so they are not overwritten.
+if (process.argv.includes('--push')) git('pull', '--ff-only', 'origin', 'main');
+
 fs.mkdirSync(MEDIA, { recursive: true });
+const previous = path.join(OUT, 'posts.json');
+const online = fs.existsSync(previous)
+  ? JSON.parse(fs.readFileSync(previous, 'utf8')).posts.filter((p) => p.online) : [];
 
 const keep = new Set();
 const skipped = [];
@@ -38,12 +45,24 @@ const posts = db.prepare(`
   return { id: p.id, title: p.title, author: p.author, createdAt: p.created_at, body: p.caption, media };
 });
 
+// Keep posts (and their files) that were written on the website itself.
+for (const p of online) {
+  for (const m of p.media) {
+    const name = path.basename(m.url);
+    keep.add(name);
+    if (fs.existsSync(path.join(MEDIA, name))) total += fs.statSync(path.join(MEDIA, name)).size;
+  }
+  posts.push(p);
+}
+posts.sort((a, b) => b.createdAt - a.createdAt);
+
 // Drop files belonging to deleted posts.
 for (const f of fs.readdirSync(MEDIA)) if (!keep.has(f)) fs.unlinkSync(path.join(MEDIA, f));
 
 fs.writeFileSync(path.join(OUT, 'posts.json'),
   JSON.stringify({ siteTitle: process.env.SITE_TITLE || 'Our Story', posts }));
 fs.copyFileSync(path.join(ROOT, 'static', 'index.html'), path.join(OUT, 'index.html'));
+for (const f of ['login.html', 'write.html', 'github.js']) fs.copyFileSync(path.join(ROOT, 'static', f), path.join(OUT, f));
 for (const f of ['app.js', 'style.css']) fs.copyFileSync(path.join(ROOT, 'public', f), path.join(OUT, f));
 fs.writeFileSync(path.join(OUT, '.nojekyll'), '');
 
@@ -52,7 +71,6 @@ if (skipped.length) console.log('NOT included:\n  ' + skipped.join('\n  '));
 if (total > MAX_SITE) { console.error('Too big for GitHub Pages (about 1 GB). Nothing was pushed.'); process.exit(1); }
 
 if (process.argv.includes('--push')) {
-  const git = (...args) => execFileSync('git', args, { cwd: ROOT, stdio: 'inherit' });
   git('add', '-A', '--', 'docs');
   const changed = execFileSync('git', ['status', '--porcelain', '--', 'docs'], { cwd: ROOT }).toString().trim();
   if (changed) git('commit', '-m', 'Publish site', '--', 'docs');

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>New post</title><link rel="stylesheet" href="style.css"></head><body>
+<header class="site"><div class="wrap"><a class="brand" href="./">Our Story</a><nav><a href="./">Home</a><button id="logout">Log out</button></nav></div></header>
+<main class="wrap feed-wrap">
+  <h1>Write a new post</h1>
+  <p class="sub">Photos and videos up to 50 MB each. Everything you publish is public.</p>
+  <form class="panel" id="f">
+    <label class="field">Your name<input type="text" id="author" maxlength="60" required></label>
+    <label class="field">Title<input type="text" id="title" maxlength="200" required></label>
+    <label class="field">Your story<textarea id="body" rows="10"></textarea></label>
+    <label class="field">Photos and videos<input type="file" id="files" accept=".jpg,.jpeg,.png,.gif,.webp,.avif,.mp4,.m4v,.mov,.webm" multiple></label>
+    <div class="error" id="err"></div>
+    <button class="btn" id="publish">Publish</button>
+    <span id="status" style="margin-left:12px;color:var(--muted)"></span>
+  </form>
+  <h2>All posts</h2>
+  <div id="manage"></div>
+</main>
+<script src="app.js"></script>
+<script src="github.js"></script>
+<script>
+if (!getKey()) location.replace('login.html');
+$('#logout').onclick = () => { clearKey(); location.href = './'; };
+try { $('#author').value = localStorage.getItem('ourstory-author') || ''; } catch {}
+
+const VIDEO = ['mp4', 'm4v', 'mov', 'webm'];
+const ALLOWED = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', ...VIDEO];
+const randomName = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+let busy = false;
+window.addEventListener('beforeunload', (e) => { if (busy) e.preventDefault(); });
+
+$('#f').onsubmit = async (e) => {
+  e.preventDefault();
+  const files = [...$('#files').files];
+  const title = $('#title').value.trim(), body = $('#body').value.trim(), author = $('#author').value.trim();
+  $('#err').textContent = '';
+  const bad = files.find((f) => f.size > MAX_FILE || !ALLOWED.includes(f.name.split('.').pop().toLowerCase()));
+  if (bad) { $('#err').textContent = `"${bad.name}" is over 50 MB or not a supported photo/video type.`; return; }
+  if (!title || !author || (!body && !files.length)) { $('#err').textContent = 'Add your name, a title, and some writing or a file.'; return; }
+
+  busy = true; $('#publish').disabled = true;
+  try {
+    const changes = [], media = [];
+    for (const [i, file] of files.entries()) {
+      $('#status').textContent = `Uploading file ${i + 1} of ${files.length}…`;
+      const ext = file.name.split('.').pop().toLowerCase();
+      const name = randomName() + '.' + ext;
+      const blob = await gh('/git/blobs', { method: 'POST', body: { content: await toBase64(file), encoding: 'base64' } });
+      changes.push({ path: 'docs/media/' + name, mode: '100644', type: 'blob', sha: blob.sha });
+      media.push({ id: i + 1, kind: VIDEO.includes(ext) ? 'video' : 'image', url: 'media/' + name });
+    }
+    $('#status').textContent = 'Publishing…';
+    const now = Date.now();
+    await commitPosts('New post from the website', (data) => {
+      data.posts.unshift({ id: now, online: true, title, author, createdAt: now, body, media });
+      return changes;
+    });
+    try { localStorage.setItem('ourstory-author', author); } catch {}
+    $('#title').value = $('#body').value = $('#files').value = '';
+    $('#status').textContent = 'Published! It appears on the home page in a few minutes.';
+    loadPosts();
+  } catch (err) { $('#err').textContent = err.message; $('#status').textContent = ''; }
+  busy = false; $('#publish').disabled = false;
+};
+
+function showPosts(data) {
+  $('#manage').replaceChildren(...data.posts.map((p) => el('div', { className: 'manage' },
+    el('div', {}, el('strong', { textContent: p.title }), el('small', { textContent: p.author + ' · ' + fmtDate(p.createdAt) })),
+    // Posts written on the PC are managed on the PC, otherwise the next publish would bring them back.
+    p.online ? el('button', { className: 'btn danger', textContent: 'Delete', onclick: () => remove(p) })
+      : el('small', { textContent: 'written on PC' }))));
+}
+async function remove(p) {
+  if (!confirm(`Delete "${p.title}" from the website?`)) return;
+  try {
+    showPosts(await commitPosts('Delete a post from the website', (data) => {
+      const post = data.posts.find((x) => x.id === p.id);
+      data.posts = data.posts.filter((x) => x.id !== p.id);
+      return post ? post.media.map((m) => ({ path: 'docs/' + m.url, mode: '100644', type: 'blob', sha: null })) : [];
+    }));
+  } catch (err) { $('#err').textContent = err.message; }
+}
+async function loadPosts() {
+  try { showPosts(await gh('/contents/docs/posts.json?ref=' + BRANCH, { raw: true })); }
+  catch (err) { $('#err').textContent = err.message; }
+}
+if (getKey()) loadPosts();
+</script></body></html>

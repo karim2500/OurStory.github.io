@@ -39,3 +39,8 @@ Write posts on your PC (`npm start`, http://localhost:3000), then:
 One-time setup on GitHub: Settings → Pages → Deploy from a branch → `main`, folder `/docs`.
 Limits: files over 100 MB are skipped, and the whole site must stay under about 1 GB.
 Deleted posts stay in the repository's history. Photos may carry location data from your phone.
+
+## Posting from the website
+The public site has a "Log in" page that takes a GitHub access key (fine-grained token for this repository,
+Contents: read and write). Posts made there are committed straight to `docs/`. Never commit a key.
+`npm run publish` pulls first and keeps those online posts; edit or delete PC posts on the PC.
