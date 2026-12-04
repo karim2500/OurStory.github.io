@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vlog</title><link rel="stylesheet" href="/style.css"></head><body>
+<header class="site"><div class="wrap"><a class="brand" href="/"></a><nav></nav></div></header>
+<main class="wrap feed-wrap">
+  <a class="back" href="/">← All posts</a>
+  <div id="content"><p class="empty">Loading…</p></div>
+</main>
+<script src="/app.js"></script>
+<script>
+(async () => {
+  const { user, siteTitle } = await initHeader();
+  const id = location.pathname.split('/').pop();
+  try {
+    const p = await api('/api/posts/' + encodeURIComponent(id));
+    document.title = p.title + ' · ' + siteTitle;
+    $('#content').replaceChildren(postPanel(p, user, { permalink: false }));
+  } catch (e) {
+    $('#content').replaceChildren(el('p', { className: 'empty', textContent: 'This post could not be found.' }));
+  }
+})();
+</script></body></html>

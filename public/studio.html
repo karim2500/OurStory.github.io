@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Write</title><link rel="stylesheet" href="/style.css"></head><body>
+<header class="site"><div class="wrap"><a class="brand" href="/"></a><nav></nav></div></header>
+<main class="wrap" style="max-width:860px">
+  <h1 id="heading">Write a new post</h1>
+  <p class="sub">Tell your story, share your month, and add photos and videos — any size.</p>
+  <div class="panel">
+    <div class="row">
+      <label class="field">Title<input type="text" id="title" maxlength="200" placeholder="Our November"></label>
+      <label class="field">Date<input type="date" id="date"></label>
+    </div>
+
+    <label class="field" for="body">Your story</label>
+    <div class="toolbar">
+      <button type="button" data-fmt="bold"><b>B</b></button>
+      <button type="button" data-fmt="italic"><i>I</i></button>
+      <button type="button" data-fmt="h">Heading</button>
+      <button type="button" data-fmt="link">Link</button>
+      <button type="button" id="tpl">Monthly recap template</button>
+      <span class="sp"></span>
+      <button type="button" id="togglePreview">Preview</button>
+    </div>
+    <textarea id="body" placeholder="What have we been up to? Where did we go? What made us laugh?&#10;&#10;Leave a blank line between paragraphs."></textarea>
+    <div class="preview" id="preview" hidden></div>
+    <p class="hint">Tip: after a file uploads, press “Insert in story” on it to place it right inside your writing. Files you don’t place appear in a gallery after the text.</p>
+
+    <div class="drop" id="drop">Drop photos &amp; videos here, or click to choose</div>
+    <input type="file" id="picker" accept="image/*,video/*,.mkv,.mov" multiple hidden>
+    <div class="files" id="files"></div>
+    <div class="error" id="err"></div>
+    <button class="btn" id="publish">Publish</button>
+    <span id="status" style="margin-left:12px;color:var(--muted)"></span>
+  </div>
+
+  <h2>All posts</h2>
+  <div id="manage"></div>
+</main>
+<script src="/app.js"></script>
+<script>
+const items = []; // {file?, id, kind, url, state: pending|uploading|done|fail, node, bar, xhr}
+const editId = new URLSearchParams(location.search).get('edit');
+const body = $('#body');
+let initialDate = '';
+
+const isoDay = (ms) => { const d = new Date(ms); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+
+// ---------- uploads ----------
+let active = 0;
+function pump() { // 2 uploads at a time
+  for (const it of items) {
+    if (active >= 2) break;
+    if (it.state === 'pending') { active++; upload(it); }
+  }
+}
+function upload(item) {
+  item.state = 'uploading';
+  const xhr = new XMLHttpRequest();
+  item.xhr = xhr;
+  xhr.open('POST', '/api/upload');
+  xhr.setRequestHeader('X-Requested-With', 'vlog');
+  xhr.setRequestHeader('X-Filename', encodeURIComponent(item.file.name));
+  xhr.upload.onprogress = (e) => { if (e.lengthComputable) item.bar.style.width = (e.loaded / e.total * 100) + '%'; };
+  const finish = () => { active--; refresh(); pump(); };
+  xhr.onload = () => {
+    let data = {}; try { data = JSON.parse(xhr.responseText); } catch {}
+    if (xhr.status === 200) {
+      Object.assign(item, { id: data.id, state: 'done' });
+      item.node.classList.add('done'); item.bar.style.width = '100%'; item.ins.disabled = false;
+    } else fail(item, data.error || 'Upload failed');
+    finish();
+  };
+  xhr.onerror = () => { fail(item, 'Network error'); finish(); };
+  xhr.send(item.file); // streamed by the browser; no size limit
+}
+function fail(item, msg) { item.state = 'fail'; item.node.classList.add('fail'); item.node.querySelector('.info').textContent = msg; }
+
+function addTile(item, previewEl, label) {
+  item.bar = el('i');
+  item.ins = el('button', { type: 'button', className: 'ins', textContent: 'Insert in story', disabled: item.state !== 'done',
+    onclick: () => insertAtCursor(`\n\n![](m:${item.id})\n\n`) });
+  item.node = el('div', { className: 'file' + (item.state === 'done' ? ' done' : '') },
+    el('div', { className: 'pv' }, previewEl),
+    el('button', { type: 'button', className: 'x', textContent: '×', title: 'Remove', onclick: () => remove(item) }),
+    el('div', { className: 'info', textContent: label }),
+    el('div', { className: 'bar' }, item.bar), item.ins);
+  if (item.state === 'done') item.bar.style.width = '100%';
+  items.push(item);
+  $('#files').append(item.node);
+}
+
+function addFiles(list) {
+  for (const file of list) {
+    const url = URL.createObjectURL(file);
+    const kind = file.type.startsWith('video') || /\.(mkv|mov)$/i.test(file.name) ? 'video' : 'image';
+    const pv = kind === 'video' ? el('video', { src: url + '#t=0.5', muted: true, preload: 'metadata' }) : el('img', { src: url });
+    addTile({ file, kind, url, state: 'pending' }, pv, file.name + ' · ' + fmtSize(file.size));
+  }
+  pump(); refresh();
+}
+
+function remove(item) {
+  if (item.state === 'uploading') { item.xhr.onload = item.xhr.onerror = null; item.xhr.abort(); active--; }
+  // Newly uploaded (not yet in a saved post) files are discarded server-side right away.
+  if (item.id && item.file) api('/api/media/' + item.id, { method: 'DELETE' }).catch(() => {});
+  if (item.id) body.value = body.value.split(`![](m:${item.id})`).join('');
+  items.splice(items.indexOf(item), 1); item.node.remove(); pump(); refresh();
+}
+
+function refresh() {
+  const busy = items.filter((i) => i.state === 'pending' || i.state === 'uploading').length;
+  const failed = items.some((i) => i.state === 'fail');
+  $('#publish').disabled = busy > 0 || failed;
+  $('#status').textContent = busy ? `Uploading ${busy} file${busy > 1 ? 's' : ''}…` : failed ? 'Remove failed files to continue.' : '';
+}
+
+// ---------- editor ----------
+function insertAtCursor(text) {
+  const { selectionStart: s, selectionEnd: e, value } = body;
+  body.value = value.slice(0, s) + text + value.slice(e);
+  body.focus(); body.selectionStart = body.selectionEnd = s + text.length;
+  updatePreview();
+}
+function wrap(before, after, placeholder) {
+  const { selectionStart: s, selectionEnd: e, value } = body;
+  const sel = value.slice(s, e) || placeholder;
+  body.value = value.slice(0, s) + before + sel + after + value.slice(e);
+  body.focus(); body.selectionStart = s + before.length; body.selectionEnd = s + before.length + sel.length;
+  updatePreview();
+}
+document.querySelector('.toolbar').addEventListener('click', (e) => {
+  const f = e.target.closest('[data-fmt]')?.dataset.fmt;
+  if (f === 'bold') wrap('**', '**', 'bold text');
+  if (f === 'italic') wrap('*', '*', 'italic text');
+  if (f === 'h') insertAtCursor('\n\n## Heading\n\n');
+  if (f === 'link') { const u = prompt('Link address (https://…)'); if (u) wrap('[', `](${u})`, 'link text'); }
+});
+$('#tpl').onclick = () => {
+  if (body.value.trim() && !confirm('Replace what you have written with the template?')) return;
+  const month = new Date().toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  if (!$('#title').value) $('#title').value = 'Our ' + month;
+  body.value = `A quick hello and how the month felt.\n\n## What we’ve been up to\n\n\n\n## Places we went\n\n\n\n## Favorite moments\n\n\n\n## What’s next\n\n`;
+  updatePreview();
+};
+function updatePreview() {
+  const box = $('#preview');
+  if (box.hidden) return;
+  box.replaceChildren(renderBody(body.value, items.filter((i) => i.id).map((i) => ({ id: i.id, kind: i.kind, url: i.url }))));
+}
+$('#togglePreview').onclick = () => {
+  const box = $('#preview');
+  box.hidden = !box.hidden;
+  body.hidden = !box.hidden;
+  $('#togglePreview').textContent = box.hidden ? 'Preview' : 'Back to editing';
+  updatePreview();
+};
+body.addEventListener('input', updatePreview);
+
+const drop = $('#drop'), picker = $('#picker');
+drop.onclick = () => picker.click();
+picker.onchange = () => { addFiles(picker.files); picker.value = ''; };
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); addFiles(e.dataTransfer.files); };
+window.addEventListener('beforeunload', (e) => { if (items.some((i) => i.state === 'uploading')) e.preventDefault(); });
+
+$('#publish').onclick = async () => {
+  $('#err').textContent = '';
+  $('#publish').disabled = true;
+  const payload = { title: $('#title').value, body: body.value, media: items.map((i) => i.id) };
+  const day = $('#date').value;
+  // Only send a date when it was changed (or is a past day on a new post) so "today" keeps its real time.
+  if (day && day !== initialDate && day !== isoDay(Date.now())) payload.date = new Date(day + 'T12:00:00').getTime();
+  try {
+    const { id } = editId
+      ? await api('/api/posts/' + editId, { method: 'PUT', json: payload })
+      : await api('/api/posts', { method: 'POST', json: payload });
+    location.href = '/post/' + id;
+  } catch (e) { $('#err').textContent = e.message; refresh(); }
+};
+
+// ---------- manage list ----------
+async function loadManage() {
+  const { posts } = await api('/api/posts?limit=50');
+  $('#manage').replaceChildren(...(posts.length ? posts.map((p) => el('div', { className: 'manage' },
+    el('div', {}, el('a', { href: '/post/' + p.id, textContent: p.title }),
+      el('small', { textContent: p.author + ' · ' + fmtDate(p.createdAt) + ' · ' + p.media.length + ' file(s)' })),
+    el('div', {},
+      el('a', { href: '/studio?edit=' + p.id, textContent: 'Edit', style: 'margin-right:12px;color:var(--accent)' }),
+      el('button', { className: 'btn danger', textContent: 'Delete', onclick: async () => {
+        if (!confirm('Delete "' + p.title + '" and all its photos/videos? This cannot be undone.')) return;
+        await api('/api/posts/' + p.id, { method: 'DELETE' }); loadManage();
+      } })))) : [el('p', { className: 'sub', textContent: 'No posts yet.' })]));
+}
+
+// ---------- init ----------
+(async () => {
+  const { user } = await initHeader();
+  if (!user) { location.href = '/login'; return; }
+  $('#date').value = initialDate = isoDay(Date.now());
+  if (editId) {
+    try {
+      const p = await api('/api/posts/' + encodeURIComponent(editId));
+      $('#heading').textContent = 'Edit post';
+      $('#publish').textContent = 'Save changes';
+      $('#title').value = p.title; body.value = p.body;
+      $('#date').value = initialDate = isoDay(p.createdAt);
+      for (const m of p.media) {
+        const pv = m.kind === 'video' ? el('video', { src: m.url + '#t=0.5', muted: true, preload: 'metadata' }) : el('img', { src: m.url });
+        addTile({ id: m.id, kind: m.kind, url: m.url, state: 'done' }, pv, fmtSize(m.size));
+      }
+    } catch { $('#err').textContent = 'Could not load that post.'; }
+  }
+  refresh();
+})();
+loadManage();
+</script></body></html>
