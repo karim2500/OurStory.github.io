@@ -64,13 +64,13 @@ function renderBody(body, media, alt) {
 }
 
 // One post, drawn as a panel — identical on the home feed and on a post's own page.
-function postPanel(p, user, { permalink = true, href = '/post/' + p.id } = {}) {
+function postPanel(p, user, { permalink = true, href = '/post/' + p.id, editHref = '/studio?edit=' + p.id } = {}) {
   const when = el(permalink ? 'a' : 'span', { className: 'when', textContent: fmtDate(p.createdAt) });
   if (permalink) when.href = href;
   const head = el('div', { className: 'post-head' },
     el('div', { className: 'avatar', textContent: (p.author || '?').trim().charAt(0).toUpperCase() }),
     el('div', { className: 'who' }, el('strong', { textContent: p.author }), when),
-    ...(user ? [el('a', { className: 'edit-link', href: '/studio?edit=' + p.id, textContent: 'Edit' })] : []));
+    ...(user ? [el('a', { className: 'edit-link', href: editHref, textContent: 'Edit' })] : []));
   return el('article', { className: 'panel post-card' }, head,
     el('h2', { className: 'post-title', textContent: p.title }), renderBody(p.body, p.media, p.title));
 }

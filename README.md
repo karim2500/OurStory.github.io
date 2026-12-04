@@ -43,4 +43,5 @@ Deleted posts stay in the repository's history. Photos may carry location data f
 ## Posting from the website
 The public site has a "Log in" page that takes a GitHub access key (fine-grained token for this repository,
 Contents: read and write). Posts made there are committed straight to `docs/`. Never commit a key.
-`npm run publish` pulls first and keeps those online posts; edit or delete PC posts on the PC.
+`npm run publish` pulls first and keeps online posts, edits and deletions. A post edited or deleted online
+is no longer updated from the PC copy (localhost keeps the old version).

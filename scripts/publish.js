@@ -18,8 +18,10 @@ if (process.argv.includes('--push')) git('pull', '--ff-only', 'origin', 'main');
 
 fs.mkdirSync(MEDIA, { recursive: true });
 const previous = path.join(OUT, 'posts.json');
-const online = fs.existsSync(previous)
-  ? JSON.parse(fs.readFileSync(previous, 'utf8')).posts.filter((p) => p.online) : [];
+const old = fs.existsSync(previous) ? JSON.parse(fs.readFileSync(previous, 'utf8')) : { posts: [] };
+const online = old.posts.filter((p) => p.online); // written or edited on the website
+const deleted = old.deleted || [];                // deleted on the website
+const handledOnline = new Set([...deleted, ...online.map((p) => p.id + '-' + p.createdAt)]);
 
 const keep = new Set();
 const skipped = [];
@@ -27,7 +29,7 @@ let total = 0;
 
 const posts = db.prepare(`
   SELECT p.id, p.title, p.caption, p.created_at, u.display_name AS author
-  FROM posts p JOIN users u ON u.id = p.user_id ORDER BY p.created_at DESC, p.id DESC`).all().map((p) => {
+  FROM posts p JOIN users u ON u.id = p.user_id ORDER BY p.created_at DESC, p.id DESC`).all().filter((p) => !handledOnline.has(p.id + '-' + p.created_at)).map((p) => {
   const media = [];
   for (const m of db.prepare('SELECT id, kind, filename, original_name FROM media WHERE post_id = ? ORDER BY position, id').all(p.id)) {
     const src = path.join(UPLOAD_DIR, m.filename);
@@ -45,7 +47,7 @@ const posts = db.prepare(`
   return { id: p.id, title: p.title, author: p.author, createdAt: p.created_at, body: p.caption, media };
 });
 
-// Keep posts (and their files) that were written on the website itself.
+// Keep posts (and their files) that were written or edited on the website itself.
 for (const p of online) {
   for (const m of p.media) {
     const name = path.basename(m.url);
@@ -60,7 +62,7 @@ posts.sort((a, b) => b.createdAt - a.createdAt);
 for (const f of fs.readdirSync(MEDIA)) if (!keep.has(f)) fs.unlinkSync(path.join(MEDIA, f));
 
 fs.writeFileSync(path.join(OUT, 'posts.json'),
-  JSON.stringify({ siteTitle: process.env.SITE_TITLE || 'Our Story', posts }));
+  JSON.stringify({ siteTitle: process.env.SITE_TITLE || 'Our Story', posts, deleted }));
 fs.copyFileSync(path.join(ROOT, 'static', 'index.html'), path.join(OUT, 'index.html'));
 for (const f of ['login.html', 'write.html', 'github.js']) fs.copyFileSync(path.join(ROOT, 'static', f), path.join(OUT, f));
 for (const f of ['app.js', 'style.css']) fs.copyFileSync(path.join(ROOT, 'public', f), path.join(OUT, f));

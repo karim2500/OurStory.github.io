@@ -15,7 +15,7 @@ if (getKey()) { $('#account').textContent = '+ New post'; $('#account').href = '
 // Read-only copy of the site: posts come from posts.json, written by scripts/publish.js.
 let posts = [], shown = 0;
 function add(p, single) {
-  $('#feed').append(postPanel(p, null, { permalink: !single, href: '#post-' + p.id }));
+  $('#feed').append(postPanel(p, getKey(), { permalink: !single, href: '#post-' + p.id, editHref: 'write.html?edit=' + p.id }));
 }
 function more() {
   posts.slice(shown, shown + 8).forEach((p) => add(p));

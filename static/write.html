@@ -3,15 +3,17 @@
 <title>New post</title><link rel="stylesheet" href="style.css"></head><body>
 <header class="site"><div class="wrap"><a class="brand" href="./">Our Story</a><nav><a href="./">Home</a><button id="logout">Log out</button></nav></div></header>
 <main class="wrap feed-wrap">
-  <h1>Write a new post</h1>
+  <h1 id="heading">Write a new post</h1>
   <p class="sub">Photos and videos up to 50 MB each. Everything you publish is public.</p>
   <form class="panel" id="f">
     <label class="field">Your name<input type="text" id="author" maxlength="60" required></label>
     <label class="field">Title<input type="text" id="title" maxlength="200" required></label>
     <label class="field">Your story<textarea id="body" rows="10"></textarea></label>
-    <label class="field">Photos and videos<input type="file" id="files" accept=".jpg,.jpeg,.png,.gif,.webp,.avif,.mp4,.m4v,.mov,.webm" multiple></label>
+    <div class="files" id="current"></div>
+    <label class="field">Add photos and videos<input type="file" id="files" accept=".jpg,.jpeg,.png,.gif,.webp,.avif,.mp4,.m4v,.mov,.webm" multiple></label>
     <div class="error" id="err"></div>
     <button class="btn" id="publish">Publish</button>
+    <button type="button" class="btn danger" id="delete" style="margin-left:8px" hidden>Delete this post</button>
     <span id="status" style="margin-left:12px;color:var(--muted)"></span>
   </form>
   <h2>All posts</h2>
@@ -28,6 +30,12 @@ const VIDEO = ['mp4', 'm4v', 'mov', 'webm'];
 const ALLOWED = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', ...VIDEO];
 const randomName = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
 let busy = false;
+const editId = Number(new URLSearchParams(location.search).get('edit')) || null;
+let editing = null;          // the post being edited
+const removed = new Set();   // ids of its files marked for removal
+// Remembered so that publishing from the PC does not bring a deleted post back.
+const postKey = (p) => p.id + '-' + p.createdAt;
+const fileChange = (url) => ({ path: 'docs/' + url, mode: '100644', type: 'blob', sha: null });
 window.addEventListener('beforeunload', (e) => { if (busy) e.preventDefault(); });
 
 $('#f').onsubmit = async (e) => {
@@ -37,7 +45,8 @@ $('#f').onsubmit = async (e) => {
   $('#err').textContent = '';
   const bad = files.find((f) => f.size > MAX_FILE || !ALLOWED.includes(f.name.split('.').pop().toLowerCase()));
   if (bad) { $('#err').textContent = `"${bad.name}" is over 50 MB or not a supported photo/video type.`; return; }
-  if (!title || !author || (!body && !files.length)) { $('#err').textContent = 'Add your name, a title, and some writing or a file.'; return; }
+  const kept = editing ? editing.media.filter((m) => !removed.has(m.id)) : [];
+  if (!title || !author || (!body && !files.length && !kept.length)) { $('#err').textContent = 'Add your name, a title, and some writing or a file.'; return; }
 
   busy = true; $('#publish').disabled = true;
   try {
@@ -48,42 +57,82 @@ $('#f').onsubmit = async (e) => {
       const name = randomName() + '.' + ext;
       const blob = await gh('/git/blobs', { method: 'POST', body: { content: await toBase64(file), encoding: 'base64' } });
       changes.push({ path: 'docs/media/' + name, mode: '100644', type: 'blob', sha: blob.sha });
-      media.push({ id: i + 1, kind: VIDEO.includes(ext) ? 'video' : 'image', url: 'media/' + name });
+      media.push({ id: Math.max(0, ...(editing ? editing.media.map((m) => m.id) : [])) + i + 1, kind: VIDEO.includes(ext) ? 'video' : 'image', url: 'media/' + name });
     }
-    $('#status').textContent = 'Publishing…';
+    $('#status').textContent = 'Saving…';
     const now = Date.now();
-    await commitPosts('New post from the website', (data) => {
-      data.posts.unshift({ id: now, online: true, title, author, createdAt: now, body, media });
-      return changes;
+    await commitPosts(editing ? 'Edit a post on the website' : 'New post from the website', (data) => {
+      if (!editing) {
+        data.posts.unshift({ id: now, online: true, title, author, createdAt: now, body, media });
+        return changes;
+      }
+      const post = data.posts.find((x) => x.id === editing.id);
+      if (!post) throw new Error('This post was deleted in the meantime.');
+      const dropped = post.media.filter((m) => removed.has(m.id));
+      Object.assign(post, { online: true, title, author, body, media: [...post.media.filter((m) => !removed.has(m.id)), ...media] });
+      return [...changes, ...dropped.map((m) => fileChange(m.url))];
     });
     try { localStorage.setItem('ourstory-author', author); } catch {}
-    $('#title').value = $('#body').value = $('#files').value = '';
-    $('#status').textContent = 'Published! It appears on the home page in a few minutes.';
-    loadPosts();
+    const wasEditing = !!editing;
+    if (!wasEditing) $('#title').value = $('#body').value = '';
+    $('#files').value = '';
+    await loadPosts();
+    $('#status').textContent = (wasEditing ? 'Saved!' : 'Published!') + ' The home page updates in a few minutes.';
   } catch (err) { $('#err').textContent = err.message; $('#status').textContent = ''; }
   busy = false; $('#publish').disabled = false;
 };
 
+function showCurrent() {
+  $('#current').replaceChildren(...(editing ? editing.media : []).map((m) => {
+    const off = removed.has(m.id);
+    const view = m.kind === 'video' ? el('video', { src: m.url, muted: true, preload: 'metadata' }) : el('img', { src: m.url });
+    return el('div', { className: 'file' }, el('div', { className: 'pv', style: off ? 'opacity:.25' : '' }, view),
+      el('button', { type: 'button', className: 'ins', textContent: off ? 'Keep' : 'Remove',
+        onclick: () => { off ? removed.delete(m.id) : removed.add(m.id); showCurrent(); } }));
+  }));
+}
+
 function showPosts(data) {
   $('#manage').replaceChildren(...data.posts.map((p) => el('div', { className: 'manage' },
     el('div', {}, el('strong', { textContent: p.title }), el('small', { textContent: p.author + ' · ' + fmtDate(p.createdAt) })),
-    // Posts written on the PC are managed on the PC, otherwise the next publish would bring them back.
-    p.online ? el('button', { className: 'btn danger', textContent: 'Delete', onclick: () => remove(p) })
-      : el('small', { textContent: 'written on PC' }))));
+    el('div', {},
+      el('a', { href: 'write.html?edit=' + p.id, textContent: 'Edit', style: 'margin-right:12px;color:var(--accent)' }),
+      el('button', { className: 'btn danger', textContent: 'Delete', onclick: () => remove(p) })))));
 }
 async function remove(p) {
   if (!confirm(`Delete "${p.title}" from the website?`)) return;
   try {
-    showPosts(await commitPosts('Delete a post from the website', (data) => {
+    const data = await commitPosts('Delete a post from the website', (data) => {
       const post = data.posts.find((x) => x.id === p.id);
-      data.posts = data.posts.filter((x) => x.id !== p.id);
-      return post ? post.media.map((m) => ({ path: 'docs/' + m.url, mode: '100644', type: 'blob', sha: null })) : [];
-    }));
+      if (!post) return [];
+      data.posts = data.posts.filter((x) => x !== post);
+      data.deleted = [...(data.deleted || []), postKey(post)];
+      return post.media.map((m) => fileChange(m.url));
+    });
+    if (p.id === editId) location.href = 'write.html'; else showPosts(data);
   } catch (err) { $('#err').textContent = err.message; }
 }
 async function loadPosts() {
-  try { showPosts(await gh('/contents/docs/posts.json?ref=' + BRANCH, { raw: true })); }
-  catch (err) { $('#err').textContent = err.message; }
+  try {
+    const data = await gh('/contents/docs/posts.json?ref=' + BRANCH, { raw: true });
+    showPosts(data);
+    if (!editId) return;
+    const first = !editing;
+    editing = data.posts.find((p) => p.id === editId);
+    if (!editing) { $('#err').textContent = 'That post no longer exists.'; $('#publish').disabled = true; return; }
+    removed.clear();
+    showCurrent();
+    if (first) {
+      $('#heading').textContent = 'Edit post';
+      $('#publish').textContent = 'Save changes';
+      $('#author').value = editing.author; $('#title').value = editing.title; $('#body').value = editing.body;
+      $('#delete').hidden = false;
+      $('#delete').onclick = () => remove(editing);
+    }
+  } catch (err) { $('#err').textContent = err.message; }
 }
-if (getKey()) loadPosts();
+// Don't allow saving an edit before the post has loaded (it would create a duplicate).
+if (editId) $('#publish').disabled = true;
+if (getKey()) loadPosts().then(() => { if (editing) $('#publish').disabled = false; });
+
 </script></body></html>
