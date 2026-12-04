@@ -4,6 +4,8 @@ const REPO = 'karim2500/OurStory.github.io';
 const BRANCH = 'main';
 const KEY_NAME = 'ourstory-github-key';
 const MAX_FILE = 50 * 1024 * 1024;
+const FIX_KEY = 'This access key can read but not save. On GitHub: Settings → Developer settings → ' +
+  'Personal access tokens → your key → Repository access: OurStory.github.io, and Permissions → Contents: Read and write. Then save.';
 
 const getKey = () => localStorage.getItem(KEY_NAME) || sessionStorage.getItem(KEY_NAME);
 function setKey(key, remember) {
@@ -22,7 +24,7 @@ async function gh(path, { method = 'GET', body, raw = false, key = getKey() } = 
   if (!res.ok) {
     const err = new Error(
       res.status === 401 ? 'That access key is wrong or has expired.'
-        : res.status === 403 || res.status === 404 ? 'This access key is not allowed to change the website.'
+        : res.status === 403 || res.status === 404 ? (method === 'GET' ? 'This access key cannot open the website repository.' : FIX_KEY)
           : 'GitHub error ' + res.status + '. Please try again.');
     err.status = res.status;
     throw err;
@@ -32,7 +34,10 @@ async function gh(path, { method = 'GET', body, raw = false, key = getKey() } = 
 
 async function checkKey(key) {
   const repo = await gh('', { key });
-  if (!repo.permissions || !repo.permissions.push) throw new Error('This access key cannot change the website.');
+  if (!repo.permissions || !repo.permissions.push) throw new Error('This account cannot change the website.');
+  // repo.permissions describes the account, not the key. Test that the key itself can write
+  // (this stores an unused scrap of text and does not change the website).
+  await gh('/git/blobs', { method: 'POST', key, body: { content: 'key check', encoding: 'utf-8' } });
 }
 
 // Make one commit. `change(data)` edits the list of posts and returns extra file changes.
