@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Our Story</title><link rel="stylesheet" href="style.css"></head><body>
+<header class="site"><div class="wrap"><a class="brand" href="./">Our Story</a><nav><a href="./">Home</a></nav></div></header>
+<main class="wrap feed-wrap">
+  <a class="back" href="./" id="back" hidden>← All posts</a>
+  <div id="feed"></div>
+  <p class="empty" id="empty" hidden>Nothing here yet — check back soon.</p>
+  <p style="text-align:center;margin-top:8px"><button class="btn ghost" id="more" hidden>Load older posts</button></p>
+</main>
+<script src="app.js"></script>
+<script>
+// Read-only copy of the site: posts come from posts.json, written by scripts/publish.js.
+let posts = [], shown = 0;
+function add(p, single) {
+  $('#feed').append(postPanel(p, null, { permalink: !single, href: '#post-' + p.id }));
+}
+function more() {
+  posts.slice(shown, shown + 8).forEach((p) => add(p));
+  shown += 8;
+  $('#more').hidden = shown >= posts.length;
+}
+function show() {
+  const m = /^#post-(\d+)$/.exec(location.hash);
+  $('#feed').replaceChildren(); shown = 0;
+  $('#back').hidden = !m;
+  $('#more').hidden = true;
+  const one = m && posts.find((p) => p.id === Number(m[1]));
+  if (one) add(one, true); else if (!m) more();
+  $('#empty').hidden = $('#feed').children.length > 0;
+  window.scrollTo(0, 0);
+}
+$('#more').onclick = more;
+window.addEventListener('hashchange', show);
+fetch('posts.json', { cache: 'no-cache' }).then((r) => r.json()).then((data) => {
+  posts = data.posts;
+  document.title = data.siteTitle;
+  $('.brand').textContent = data.siteTitle;
+  show();
+});
+</script></body></html>

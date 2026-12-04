@@ -64,9 +64,9 @@ function renderBody(body, media, alt) {
 }
 
 // One post, drawn as a panel — identical on the home feed and on a post's own page.
-function postPanel(p, user, { permalink = true } = {}) {
+function postPanel(p, user, { permalink = true, href = '/post/' + p.id } = {}) {
   const when = el(permalink ? 'a' : 'span', { className: 'when', textContent: fmtDate(p.createdAt) });
-  if (permalink) when.href = '/post/' + p.id;
+  if (permalink) when.href = href;
   const head = el('div', { className: 'post-head' },
     el('div', { className: 'avatar', textContent: (p.author || '?').trim().charAt(0).toUpperCase() }),
     el('div', { className: 'who' }, el('strong', { textContent: p.author }), when),

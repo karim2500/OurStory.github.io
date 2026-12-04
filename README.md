@@ -29,3 +29,13 @@ Serve over HTTPS; login cookies are marked Secure automatically behind an HTTPS 
 Formatting: blank line = new paragraph, `# Heading`, `**bold**`, `*italic*`, `[text](https://link)`.
 Upload photos/videos, then press "Insert in story" on a file to place it inside the text; files you
 don't place show in a gallery under the story. Posts can be text-only, and every post has an Edit page.
+
+## GitHub Pages (read-only copy, online 24/7)
+Write posts on your PC (`npm start`, http://localhost:3000), then:
+
+    npm run build-pages   # builds docs/ only; nothing leaves your PC
+    npm run publish       # builds and pushes docs/ to GitHub: posts and photos become PUBLIC
+
+One-time setup on GitHub: Settings → Pages → Deploy from a branch → `main`, folder `/docs`.
+Limits: files over 100 MB are skipped, and the whole site must stay under about 1 GB.
+Deleted posts stay in the repository's history. Photos may carry location data from your phone.
